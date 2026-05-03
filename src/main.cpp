@@ -122,6 +122,7 @@ BencodeValue parse_bencoded_integer(const std::string& s, size_t& pos) {
     return result;
 }
 
+// Forward declaration for recursive parsing of lists and dictionaries
 BencodeValue parse_bencoded_list(const std::string& s, size_t& pos) {
     if (pos >= s.size() || s[pos] != 'l') {
         throw std::runtime_error("Expected list at position " + std::to_string(pos));
@@ -132,6 +133,8 @@ BencodeValue parse_bencoded_list(const std::string& s, size_t& pos) {
     BencodeValue result;
     result.type = BencodeValue::LIST;
 
+
+    // Parse values until we hit the 'e' that ends the list
     while (pos < s.size() && s[pos] != 'e') {
         result.list_value.push_back(parse_bencoded_value(s, pos));
     }
@@ -144,6 +147,7 @@ BencodeValue parse_bencoded_list(const std::string& s, size_t& pos) {
     return result;
 }
 
+// Parse a bencoded dictionary starting at position pos in string s
 BencodeValue parse_bencoded_dictionary(const std::string& s, size_t& pos) {
     if (pos >= s.size() || s[pos] != 'd') {
         throw std::runtime_error("Expected dictionary at position " + std::to_string(pos));
@@ -154,6 +158,8 @@ BencodeValue parse_bencoded_dictionary(const std::string& s, size_t& pos) {
     BencodeValue result;
     result.type = BencodeValue::DICTIONARY;
 
+
+    // Parse key-value pairs until we hit the 'e' that ends the dictionary
     while (pos < s.size() && s[pos] != 'e') {
         BencodeValue key = parse_bencoded_string(s, pos);
         BencodeValue value = parse_bencoded_value(s, pos);
@@ -168,6 +174,8 @@ BencodeValue parse_bencoded_dictionary(const std::string& s, size_t& pos) {
     return result;
 }
 
+// Parse a bencoded value starting at position pos in string s. 
+// This is the main entry point for parsing any bencoded value.
 BencodeValue parse_bencoded_value(const std::string& s, size_t& pos) {
     if (pos >= s.size()) {
         throw std::runtime_error("Unexpected end of input");
@@ -175,6 +183,9 @@ BencodeValue parse_bencoded_value(const std::string& s, size_t& pos) {
 
     char current = s[pos];
 
+
+    // Determine the type of value based on the first character and delegate to the 
+    // appropriate parsing function
     if (std::isdigit(static_cast<unsigned char>(current))) {
         return parse_bencoded_string(s, pos);
     } else if (current == 'i') {
@@ -188,6 +199,8 @@ BencodeValue parse_bencoded_value(const std::string& s, size_t& pos) {
     }
 }
 
+
+// Convert a BencodeValue to a JSON value for simple visualization. Only for debugging.
 json to_json(const BencodeValue& value) {
     if (value.type == BencodeValue::STRING) {
         return value.str_value;
@@ -208,6 +221,8 @@ json to_json(const BencodeValue& value) {
     }
 }
 
+
+// 
 BencodeValue decode_bencoded(const std::string& encoded_value) {
     size_t pos = 0;
     BencodeValue result = parse_bencoded_value(encoded_value, pos);
@@ -219,6 +234,7 @@ BencodeValue decode_bencoded(const std::string& encoded_value) {
     return result;
 }
 
+// Helper function to read entire file into a string
 std::string read_file_bytes(const std::string& filename) {
     std::ifstream file(filename, std::ios::binary);
     if (!file) {
@@ -231,6 +247,9 @@ std::string read_file_bytes(const std::string& filename) {
     );
 }
 
+// Prints basic info about a torrent file, 
+// such as tracker URL and file length. 
+// Only supports single-file torrents for now.
 void print_torrent_info(const std::string& filename) {
     std::string file_data = read_file_bytes(filename);
 
@@ -249,6 +268,7 @@ void print_torrent_info(const std::string& filename) {
         throw std::runtime_error("Missing 'info' field");
     }
 
+    // Extract the 'announce' and 'info' fields from the root dictionary.
     BencodeValue announce = root.dict_value["announce"];
     BencodeValue info = root.dict_value["info"];
 
@@ -264,7 +284,10 @@ void print_torrent_info(const std::string& filename) {
         throw std::runtime_error("Only single-file torrents are supported right now");
     }
 
+    // Extract the 'length' field from the 'info' dictionary, 
+    // which indicates the size of the file being shared.
     BencodeValue length = info.dict_value["length"];
+
 
     if (length.type != BencodeValue::INTEGER) {
         throw std::runtime_error("'length' must be an integer");
@@ -273,6 +296,8 @@ void print_torrent_info(const std::string& filename) {
     std::cout << "Tracker URL: " << announce.str_value << "\n";
     std::cout << "Length: " << length.int_value << "\n";
 }
+
+
 
 std::string simple_hash(const std::string& piece) {
     uint64_t hash = 14695981039346656037ULL;
@@ -286,12 +311,17 @@ std::string simple_hash(const std::string& piece) {
     return out.str();
 }
 
+
+// Write the metadata to a file in a simple key=value format. 
+// This is not a standard .torrent file, but it serves our purposes for this project.
 void write_meta_file(const MetaInfo& meta, const std::string& newFile) {
     std::ofstream outFile(newFile);
     if (!outFile) {
         throw std::runtime_error("Could not create metadata file: " + newFile);
     }
 
+
+    // Write the metadata fields to the file in a simple key=value format.
     outFile << "file_name=" << meta.file_name << "\n";
     outFile << "file_length=" << meta.file_length << "\n";
     outFile << "piece_length=" << meta.piece_length << "\n";
@@ -299,11 +329,15 @@ void write_meta_file(const MetaInfo& meta, const std::string& newFile) {
     outFile << "port=" << meta.port << "\n";
     outFile << "piece_count=" << meta.piece_hashes.size() << "\n";
 
+
+    // Write each piece hash to the file with a key like piece_hash_0, piece_hash_1, etc.
     for (size_t i = 0; i < meta.piece_hashes.size(); i++) {
         outFile << "piece_hash_" << i << "=" << meta.piece_hashes[i] << "\n";
     }
 }
 
+
+// Load the metadata from a file and return a MetaInfo struct.
 MetaInfo load_meta(const std::string& metaPath) {
     std::ifstream inFile(metaPath);
     if (!inFile) {
@@ -314,6 +348,8 @@ MetaInfo load_meta(const std::string& metaPath) {
     std::string line;
     size_t declared_piece_count = 0;
 
+    // Read the metadata file line by line and parse the key=value pairs to populate 
+    // the MetaInfo struct.
     while (std::getline(inFile, line)) {
         if (line.empty()) {
             continue;
@@ -324,9 +360,11 @@ MetaInfo load_meta(const std::string& metaPath) {
             throw std::runtime_error("Invalid metadata line: " + line);
         }
 
+        
         std::string key = line.substr(0, eq);
         std::string value = line.substr(eq + 1);
 
+        // Populate the appropriate fields in the MetaInfo struct based on the key.
         if (key == "file_name") {
             meta.file_name = value;
         } else if (key == "file_length") {
@@ -351,6 +389,8 @@ MetaInfo load_meta(const std::string& metaPath) {
         }
     }
 
+
+    // Error handling for missing fields 
     if (meta.file_name.empty()) {
         throw std::runtime_error("Missing file_name in metadata");
     }
@@ -373,6 +413,7 @@ MetaInfo load_meta(const std::string& metaPath) {
         throw std::runtime_error("Piece count does not match metadata");
     }
 
+    // Check for missing piece hashes throw a runtime error and index of missing hach
     for (size_t i = 0; i < meta.piece_hashes.size(); i++) {
         if (meta.piece_hashes[i].empty()) {
             throw std::runtime_error("Missing piece hash at index " + std::to_string(i));
@@ -382,6 +423,7 @@ MetaInfo load_meta(const std::string& metaPath) {
     return meta;
 }
 
+// Helper function to print the metadata information to the console for debugging purposes.
 void print_meta_info(const MetaInfo& meta) {
     std::cout << "File name: " << meta.file_name << "\n";
     std::cout << "File length: " << meta.file_length << "\n";
@@ -390,11 +432,15 @@ void print_meta_info(const MetaInfo& meta) {
     std::cout << "Seeder Port: " << meta.port << "\n";
     std::cout << "Piece count: " << meta.piece_hashes.size() << "\n";
 
+    // Print the hash of each piece to the console. 
+    // This can be useful for verifying that the metadata was loaded correctly 
+    // and that the piece hashes are as expected.
     for (size_t i = 0; i < meta.piece_hashes.size(); i++) {
         std::cout << "Piece " << i << " hash: " << meta.piece_hashes[i] << "\n";
     }
 }
 
+// Create the metadata for a given input file and write it to a new file.
 MetaInfo make_meta(const std::string& path, const std::string& newFile, const std::string& ip, int port) {
     const size_t PIECE_LENGTH = 1024;
 
@@ -402,8 +448,11 @@ MetaInfo make_meta(const std::string& path, const std::string& newFile, const st
         throw std::runtime_error("Input file does not exist: " + path);
     }
 
+    // Get the size of the input file using std::filesystem. 
+    // This will be used to determine how many pieces the file will be split into.
     std::uintmax_t size = std::filesystem::file_size(path);
 
+    // Open the input file in binary mode for reading.
     std::ifstream inFile(path, std::ios::binary);
     if (!inFile) {
         throw std::runtime_error("Could not open input file: " + path);
@@ -418,6 +467,8 @@ MetaInfo make_meta(const std::string& path, const std::string& newFile, const st
 
     std::vector<char> buffer(PIECE_LENGTH);
 
+
+    // Read the input file in chunks of PIECE_LENGTH bytes, compute the hash of each piece,
     while (true) {
         inFile.read(buffer.data(), static_cast<std::streamsize>(PIECE_LENGTH));
         std::streamsize bytesRead = inFile.gcount();
@@ -436,6 +487,8 @@ MetaInfo make_meta(const std::string& path, const std::string& newFile, const st
     return meta;
 }
 
+
+// Read a specific piece of the file based on the piece index and the metadata information.
 std::string read_piece(const std::string& filePath, const MetaInfo& meta, size_t pieceIndex) {
     if (pieceIndex >= meta.piece_hashes.size()) {
         throw std::runtime_error("Invalid piece index");
@@ -445,7 +498,8 @@ std::string read_piece(const std::string& filePath, const MetaInfo& meta, size_t
     if (offset >= meta.file_length) {
         throw std::runtime_error("Piece offset is outside file");
     }
-
+    // Calculate how many bytes to read for this piece. It will be the full piece length 
+    // unless we're at the end of the file, in which case it may be smaller.
     size_t remaining = meta.file_length - offset;
     size_t bytesToRead = (meta.piece_length < remaining) ? meta.piece_length : remaining;
 
@@ -453,20 +507,26 @@ std::string read_piece(const std::string& filePath, const MetaInfo& meta, size_t
     if (!inFile) {
         throw std::runtime_error("Could not open input file: " + filePath);
     }
-
+    // Seek to the correct position in the file based on the piece index and piece length.
     inFile.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
 
+
+    // Read the piece data into a buffer and return it as a string.
     std::vector<char> buffer(bytesToRead);
     inFile.read(buffer.data(), static_cast<std::streamsize>(bytesToRead));
-
+    
+    // Check if we read the expected number of bytes. If not, throw an error.
     std::streamsize bytesRead = inFile.gcount();
     if (static_cast<size_t>(bytesRead) != bytesToRead) {
         throw std::runtime_error("Could not read full piece from file");
     }
 
+    // Return the piece data as a string. 
+    // This will be sent to the client when they request this piece.
     return std::string(buffer.data(), bytesToRead);
 }
 
+// Write a specific piece of data to the output file at the correct offset based on the piece index and metadata information.
 void write_piece(const std::string& outputPath, const MetaInfo& meta, size_t pieceIndex, const std::string& data) {
     if (pieceIndex >= meta.piece_hashes.size()) {
         throw std::runtime_error("Invalid piece index");
@@ -499,6 +559,8 @@ void write_piece(const std::string& outputPath, const MetaInfo& meta, size_t pie
         }
     }
 
+    // Seek to the correct position in the output file based on the piece index and piece length, 
+     // then write the piece data to that position.
     outFile.seekp(static_cast<std::streamoff>(offset), std::ios::beg);
     outFile.write(data.data(), static_cast<std::streamsize>(data.size()));
 
@@ -543,6 +605,7 @@ void cleanup_winsock() {
     WSACleanup();
 }
 
+// Prepare the output file by creating it if it doesn't exist and setting its size to the expected file length.
 void prepare_output_file(const std::string& outputPath, size_t fileSize) {
     std::ofstream outFile(outputPath, std::ios::binary | std::ios::trunc);
     if (!outFile) {
@@ -556,6 +619,7 @@ void prepare_output_file(const std::string& outputPath, size_t fileSize) {
     }
 }
 
+// Run the seeder which listens for incoming connections from leechers and serves pieces of the file upon request.
 void run_seed(const std::string& inputFile, const std::string& metaFile) {
     MetaInfo meta = load_meta(metaFile);
 
@@ -567,6 +631,7 @@ void run_seed(const std::string& inputFile, const std::string& metaFile) {
         throw std::runtime_error("Could not create server socket");
     }
 
+    // Set up the server socket to listen on the IP and port specified in the metadata.
     sockaddr_in serverAddr{};
     serverAddr.sin_family = AF_INET;
     serverAddr.sin_port = htons(static_cast<u_short>(meta.port));
@@ -577,12 +642,15 @@ void run_seed(const std::string& inputFile, const std::string& metaFile) {
         throw std::runtime_error("Invalid IP address in metadata");
     }
 
+
+    // Bind the server socket to the specified IP and port, then start listening for incoming connections.
     if (bind(serverSock, reinterpret_cast<sockaddr*>(&serverAddr), sizeof(serverAddr)) == SOCKET_ERROR) {
         closesocket(serverSock);
         cleanup_winsock();
         throw std::runtime_error("Bind failed");
     }
 
+    // Listen for incoming connections. The backlog is set to 1 since we only expect one leecher at a time for this simple implementation.
     if (listen(serverSock, 1) == SOCKET_ERROR) {
         closesocket(serverSock);
         cleanup_winsock();
@@ -591,6 +659,7 @@ void run_seed(const std::string& inputFile, const std::string& metaFile) {
 
     std::cout << "Seeder listening on " << meta.ip << ":" << meta.port << "\n";
 
+    // Accept an incoming connection from a leecher. This will block until a client connects.
     sockaddr_in clientAddr{};
     int clientLen = sizeof(clientAddr);
     SOCKET clientSock = accept(serverSock, reinterpret_cast<sockaddr*>(&clientAddr), &clientLen);
@@ -601,6 +670,7 @@ void run_seed(const std::string& inputFile, const std::string& metaFile) {
         throw std::runtime_error("Accept failed");
     }
 
+    // Once a client connects, we enter a loop where we wait for piece requests from the client, read the requested piece from the input file, and send it back to the client.
     std::cout << "Client connected successfully\n";
 
     while (true) {
@@ -626,11 +696,13 @@ void run_seed(const std::string& inputFile, const std::string& metaFile) {
         std::cout << "Sent piece " << pieceIndex << " (" << piece.size() << " bytes)\n";
     }
 
+    // Clean up the sockets and Winsock when done.
     closesocket(clientSock);
     closesocket(serverSock);
     cleanup_winsock();
 }
 
+// Run the leecher which connects to the seeder, requests each piece of the file, verifies the hash of each piece, and writes the pieces to the output file.
 void run_leech(const std::string& metaFile, const std::string& outputFile) {
     MetaInfo meta = load_meta(metaFile);
 
@@ -644,16 +716,20 @@ void run_leech(const std::string& metaFile, const std::string& outputFile) {
         throw std::runtime_error("Could not create client socket");
     }
 
+    // Set up the client socket to connect to the seeder using the IP and port specified in the metadata.
     sockaddr_in serverAddr{};
     serverAddr.sin_family = AF_INET;
     serverAddr.sin_port = htons(static_cast<u_short>(meta.port));
 
+    // Convert the IP address from the metadata to binary form and store it in the serverAddr structure. 
+     // If the IP address is invalid, clean up and throw an error.
     if (inet_pton(AF_INET, meta.ip.c_str(), &serverAddr.sin_addr) != 1) {
         closesocket(clientSock);
         cleanup_winsock();
         throw std::runtime_error("Invalid IP address in metadata");
     }
 
+    // Connect to the seeder. If the connection fails, clean up and throw an error.
     if (connect(clientSock, reinterpret_cast<sockaddr*>(&serverAddr), sizeof(serverAddr)) == SOCKET_ERROR) {
         closesocket(clientSock);
         cleanup_winsock();
@@ -662,6 +738,7 @@ void run_leech(const std::string& metaFile, const std::string& outputFile) {
 
     std::cout << "Connected to seeder\n";
 
+    // Loop through each piece index, send a request for that piece to the seeder, receive the piece data, verify the hash of the received piece against the expected hash from the metadata, and write the piece to the output file if it is valid.
     for (size_t i = 0; i < meta.piece_hashes.size(); i++) {
         uint32_t pieceIndexNet = htonl(static_cast<uint32_t>(i));
 
@@ -671,6 +748,7 @@ void run_leech(const std::string& metaFile, const std::string& outputFile) {
             throw std::runtime_error("Failed to send piece request");
         }
 
+        // Receive the size of the piece that the seeder is sending back. This is sent as a 4-byte integer in network byte order, so we need to convert it to host byte order after receiving it.
         uint32_t pieceSizeNet = 0;
         if (!recv_all(clientSock, reinterpret_cast<char*>(&pieceSizeNet), sizeof(pieceSizeNet))) {
             closesocket(clientSock);
@@ -678,6 +756,7 @@ void run_leech(const std::string& metaFile, const std::string& outputFile) {
             throw std::runtime_error("Failed to receive piece size");
         }
 
+        // Convert the piece size from network byte order to host byte order and allocate a buffer to receive the piece data.
         size_t pieceSize = static_cast<size_t>(ntohl(pieceSizeNet));
         std::vector<char> buffer(pieceSize);
 
@@ -690,6 +769,7 @@ void run_leech(const std::string& metaFile, const std::string& outputFile) {
         std::string piece(buffer.data(), pieceSize);
         std::string receivedHash = simple_hash(piece);
 
+        // Verify that the hash of the received piece matches the expected hash from the metadata. If it doesn't match, clean up and throw an error.
         if (receivedHash != meta.piece_hashes[i]) {
             closesocket(clientSock);
             cleanup_winsock();
